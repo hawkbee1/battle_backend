@@ -94,6 +94,33 @@ void main() {
       expect(await b.rows.get(AppwriteIds.battlesTableId, 'b-1'), isNull);
     });
 
+    test(
+      'plans no battle whose ID the host cannot name its files after',
+      () async {
+        await b.wars.create(caller: 'admin', warId: 'w-1');
+        final tooLong = 'b' * (maxBattleIdLength + 1);
+
+        for (final battleId in [tooLong, '../b-1']) {
+          expect(
+            () => b.wars.plan(
+              caller: 'admin',
+              warId: 'w-1',
+              battleId: battleId,
+              mapId: 'valley',
+              seed: 3,
+            ),
+            throwsA(
+              isA<Refused>()
+                  .having((r) => r.code, 'code', 'bad_battle_id')
+                  .having((r) => r.status, 'status', 400),
+            ),
+          );
+        }
+        expect(await b.rows.get(AppwriteIds.battlesTableId, tooLong), isNull);
+        expect((await b.wars.war('w-1')).planned, isEmpty);
+      },
+    );
+
     test('plans battles in order and starts the next one', () async {
       await b.wars.create(caller: 'admin', warId: 'w-1');
       await b.wars.plan(
@@ -218,7 +245,7 @@ void main() {
     });
 
     test('SOC-02 newcomers with no XP spread over the teams', () async {
-      final first = await join('p-1');
+      await join('p-1');
       await b.wars.plan(
         caller: 'admin',
         warId: 'w-1',
