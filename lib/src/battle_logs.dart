@@ -77,9 +77,46 @@ final class BattleLogs {
     );
   }
 
-  /// The answer to [execution]: the whole log of the battle its body names
-  /// (`battle`).
+  /// The names of the players of [accounts] who have a section in the battle
+  /// [battleId], running or ended (decision 249: the live log names its
+  /// players through here, the host holding no Users scope); an account
+  /// with no section in it, or with no name, is left out. At most
+  /// [maxNames] accounts are looked up.
+  ///
+  /// Throws a [Refused] for a battle that does not exist or has no section
+  /// of [caller].
+  Future<Map<String, String>> namesOf({
+    required String caller,
+    required String battleId,
+    required Iterable<String> accounts,
+  }) async {
+    final battle = await wars.battle(battleId);
+    bool inBattle(String account) => battle.teams.values.any(
+      (sections) => sections.contains(sectionIdOf(battle.warId, account)),
+    );
+    if (!inBattle(caller)) throw const Refused('not_in_battle', status: 403);
+    return {
+      for (final account in accounts.toSet().take(maxNames))
+        if (inBattle(account)) account: ?await names.nameOf(account),
+    };
+  }
+
+  /// The most accounts [namesOf] looks up in one call.
+  static const maxNames = 100;
+
+  /// The answer to [execution]: the names of the players of the accounts its
+  /// body lists (`names`) in the battle it names (`battle`) when it has
+  /// `names`, else the whole log of that battle.
   Future<Json> respond(Execution execution) async {
+    if (execution.body case {'names': final List<Object?> accounts}) {
+      return {
+        'names': await namesOf(
+          caller: execution.caller,
+          battleId: textOf(execution.body, 'battle'),
+          accounts: accounts.whereType<String>(),
+        ),
+      };
+    }
     final (:sectionId, :lines) = await read(
       caller: execution.caller,
       battleId: textOf(execution.body, 'battle'),

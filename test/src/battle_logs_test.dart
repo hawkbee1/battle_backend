@@ -137,6 +137,41 @@ void main() {
       );
     });
 
+    test('decision 249 names the players of a battle, running or ended, to '
+        'a player of it', () async {
+      await battle(status: BattleStatus.running);
+
+      expect(
+        await logs.namesOf(
+          caller: 'a-blue',
+          battleId: 'b-1',
+          accounts: ['a-red', 'a-blue', 'a-green', 'a-red'],
+        ),
+        {'a-red': 'Camille'},
+      );
+      expect(
+        () => logs.namesOf(
+          caller: 'a-green',
+          battleId: 'b-1',
+          accounts: ['a-red'],
+        ),
+        refusedWith('not_in_battle'),
+      );
+      expect(
+        (await logs.respond(
+          Execution(
+            caller: 'a-red',
+            body: const {
+              'battle': 'b-1',
+              'names': ['a-red', 3, 'a-blue'],
+            },
+            client: Client(),
+          ),
+        ))['names'],
+        {'a-red': 'Camille'},
+      );
+    });
+
     test('answers an execution with the own section and the lines', () async {
       final client = Client();
       final answer = await logs.respond(
