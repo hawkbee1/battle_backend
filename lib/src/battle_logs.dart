@@ -9,14 +9,13 @@ import 'package:crypto/crypto.dart';
 import 'package:dart_appwrite/dart_appwrite.dart';
 import 'package:hawkbee_schema/hawkbee_schema.dart';
 
-/// The ID of the file of [sectionId]'s log of the battle [battleId] in
+/// The ID of the file of the whole log of the battle [battleId] in
 /// `bt_battle_logs`: the same each time, and short enough for a file ID.
-String sectionLogFileId(String battleId, String sectionId) =>
-    'l${sha256.convert(utf8.encode(jsonEncode([battleId, sectionId])))}'
-        .substring(0, 36);
+String battleLogFileId(String battleId) =>
+    'l${sha256.convert(utf8.encode(jsonEncode([battleId])))}'.substring(0, 36);
 
-/// The section logs of the battles, by file ID (a port, stack decision 8).
-abstract interface class SectionLogFiles {
+/// The logs of the battles, by file ID (a port, stack decision 8).
+abstract interface class BattleLogFiles {
   /// The text of the file [fileId]; null when there is none.
   Future<String?> read(String fileId);
 }
@@ -28,11 +27,11 @@ abstract interface class PlayerNames {
 }
 
 /// {@template battle_logs}
-/// The players' battle logs (decisions 83, 143, M7.18): after a battle, a
-/// player reads the log of its own section of it, which the host wrote cut
-/// to what the section learned (decisions 234, 237). The bucket stays
-/// closed to players; this is their only way in. The lines name the
-/// players, not their accounts (UNIT-32).
+/// The players' battle logs (decisions 83, 143, 249): once a battle has
+/// ended, a player who had a section in it reads its whole log, which the
+/// host wrote with every event of every section. The bucket stays closed to
+/// players; this is their only way in. The lines name the players, not
+/// their accounts (UNIT-32).
 /// {@endtemplate}
 final class BattleLogs {
   /// {@macro battle_logs}
@@ -41,29 +40,23 @@ final class BattleLogs {
   /// The wars and their battles.
   final Wars wars;
 
-  /// The section logs.
-  final SectionLogFiles files;
+  /// The battle logs.
+  final BattleLogFiles files;
 
   /// The players' names.
   final PlayerNames names;
 
-  /// The log of [caller]'s section of the ended battle [battleId], each
-  /// line naming its player. When [sectionId] is given, it must be the
-  /// caller's.
+  /// The whole log of the ended battle [battleId], each line naming its
+  /// player, and [caller]'s own section, so that the player finds its lines.
   ///
   /// Throws a [Refused]: for a battle that does not exist, has not ended,
-  /// or has no section of [caller]; for another section; for a log that is
-  /// not written yet.
+  /// or has no section of [caller]; for a log that is not written yet.
   Future<({String sectionId, List<LogLine> lines})> read({
     required String caller,
     required String battleId,
-    String? sectionId,
   }) async {
     final battle = await wars.battle(battleId);
     final own = sectionIdOf(battle.warId, caller);
-    if (sectionId != null && sectionId != own) {
-      throw const Refused('not_your_section', status: 403);
-    }
     if (!battle.teams.values.any((sections) => sections.contains(own))) {
       throw const Refused('not_in_battle', status: 403);
     }
@@ -71,7 +64,7 @@ final class BattleLogs {
       throw const Refused('battle_not_ended');
     }
     final text =
-        await files.read(sectionLogFileId(battleId, own)) ??
+        await files.read(battleLogFileId(battleId)) ??
         (throw Refused.unknown('battle_log'));
     final lines = decodeLogLines(text);
     final named = <String, String>{};
@@ -84,16 +77,12 @@ final class BattleLogs {
     );
   }
 
-  /// The answer to [execution]: the log of the caller's section of the
-  /// battle its body names (`battle`, and optionally `section`).
+  /// The answer to [execution]: the whole log of the battle its body names
+  /// (`battle`).
   Future<Json> respond(Execution execution) async {
     final (:sectionId, :lines) = await read(
       caller: execution.caller,
       battleId: textOf(execution.body, 'battle'),
-      sectionId: switch (execution.body) {
-        {'section': final String section} => section,
-        _ => null,
-      },
     );
     return {
       'section': sectionId,
@@ -102,11 +91,11 @@ final class BattleLogs {
   }
 }
 
-/// {@template appwrite_section_log_files}
-/// The section logs in the `bt_battle_logs` bucket (Adapter): gzip text.
+/// {@template appwrite_battle_log_files}
+/// The battle logs in the `bt_battle_logs` bucket (Adapter): gzip text.
 /// {@endtemplate}
-final class AppwriteSectionLogFiles implements SectionLogFiles {
-  /// {@macro appwrite_section_log_files}
+final class AppwriteBattleLogFiles implements BattleLogFiles {
+  /// {@macro appwrite_battle_log_files}
   const new(this.storage, {this.bucketId = AppwriteIds.battleLogsBucketId});
 
   /// The Storage service of a server client.

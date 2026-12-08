@@ -18,7 +18,7 @@ class _MockUsers extends Mock implements Users;
 
 class _MockUser extends Mock implements models.User;
 
-final class _Files implements SectionLogFiles {
+final class _Files implements BattleLogFiles {
   final files = <String, String>{};
 
   @override
@@ -37,16 +37,13 @@ final String _red = sectionIdOf('w-1', 'a-red');
 final String _blue = sectionIdOf('w-1', 'a-blue');
 
 void main() {
-  test('a section log file ID is the same each time, and fits a file ID', () {
-    expect(sectionLogFileId('b-1', _red), sectionLogFileId('b-1', _red));
-    expect(
-      sectionLogFileId('b-1', _red),
-      isNot(sectionLogFileId('b-1', _blue)),
-    );
-    expect(sectionLogFileId('b-1', _red), hasLength(36));
+  test('a battle log file ID is the same each time, and fits a file ID', () {
+    expect(battleLogFileId('b-1'), battleLogFileId('b-1'));
+    expect(battleLogFileId('b-1'), isNot(battleLogFileId('b-2')));
+    expect(battleLogFileId('b-1'), hasLength(36));
   });
 
-  group('M7.18 BattleLogs', () {
+  group('decision 249 BattleLogs', () {
     late Backend backend;
     late _Files files;
     late BattleLogs logs;
@@ -71,7 +68,7 @@ void main() {
     setUp(() async {
       backend = Backend();
       files = _Files()
-        ..files[sectionLogFileId('b-1', _red)] = encodeLogLines([
+        ..files[battleLogFileId('b-1')] = encodeLogLines([
           LogLine(
             at: const Duration(seconds: 3),
             sectionId: _red,
@@ -86,37 +83,24 @@ void main() {
             unitId: 'sol-b',
           ),
           const LogLine(at: Duration(seconds: 10)),
-        ])
-        ..files[sectionLogFileId('b-1', _blue)] = encodeLogLines([
-          const LogLine(at: Duration(seconds: 1), unitId: 'secret'),
         ]);
       logs = BattleLogs(wars: backend.wars, files: files, names: _Names());
       await battle();
     });
 
-    test("a player reads its section's log", () async {
-      final (:sectionId, :lines) = await logs.read(
-        caller: 'a-red',
-        battleId: 'b-1',
-      );
-
-      expect(sectionId, _red);
-      expect(lines.map((line) => line.unitId), ['sol-r', 'sol-b', null]);
-      expect(
-        (await logs.read(
-          caller: 'a-red',
+    test('a player reads the whole log, the other team included', () async {
+      for (final (caller, own) in [('a-red', _red), ('a-blue', _blue)]) {
+        final (:sectionId, :lines) = await logs.read(
+          caller: caller,
           battleId: 'b-1',
-          sectionId: _red,
-        )).lines,
-        hasLength(3),
-      );
+        );
+
+        expect(sectionId, own);
+        expect(lines.map((line) => line.unitId), ['sol-r', 'sol-b', null]);
+      }
     });
 
-    test("a player is refused another section's log", () async {
-      expect(
-        () => logs.read(caller: 'a-red', battleId: 'b-1', sectionId: _blue),
-        refusedWith('not_your_section'),
-      );
+    test('a player outside the battle is refused its log', () async {
       expect(
         () => logs.read(caller: 'a-green', battleId: 'b-1'),
         refusedWith('not_in_battle'),
@@ -153,7 +137,7 @@ void main() {
       );
     });
 
-    test('answers an execution with the section and its lines', () async {
+    test('answers an execution with the own section and the lines', () async {
       final client = Client();
       final answer = await logs.respond(
         Execution(
@@ -167,16 +151,6 @@ void main() {
       expect(answer['lines'], hasLength(3));
       expect(
         () => logs.respond(
-          Execution(
-            caller: 'a-red',
-            body: {'battle': 'b-1', 'section': _blue},
-            client: client,
-          ),
-        ),
-        refusedWith('not_your_section'),
-      );
-      expect(
-        () => logs.respond(
           Execution(caller: 'a-red', body: const {}, client: client),
         ),
         refusedWith('no_battle'),
@@ -184,13 +158,13 @@ void main() {
     });
   });
 
-  group(AppwriteSectionLogFiles, () {
+  group(AppwriteBattleLogFiles, () {
     late _MockStorage storage;
-    late AppwriteSectionLogFiles files;
+    late AppwriteBattleLogFiles files;
 
     setUp(() {
       storage = _MockStorage();
-      files = AppwriteSectionLogFiles(storage);
+      files = AppwriteBattleLogFiles(storage);
     });
 
     test('reads a file as gzip text, or null when there is none', () async {
