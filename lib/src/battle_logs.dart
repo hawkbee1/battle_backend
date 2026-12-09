@@ -60,7 +60,9 @@ final class BattleLogs {
     if (!battle.teams.values.any((sections) => sections.contains(own))) {
       throw const Refused('not_in_battle', status: 403);
     }
-    if (battle.status != BattleStatus.ended) {
+    // A battle the war closed after it ended keeps its log.
+    if (battle.status != BattleStatus.ended &&
+        battle.status != BattleStatus.closed) {
       throw const Refused('battle_not_ended');
     }
     final text =

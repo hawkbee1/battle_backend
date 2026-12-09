@@ -137,6 +137,17 @@ void main() {
       );
     });
 
+    test(
+      'decision 249 a battle the war closed keeps its whole log readable',
+      () async {
+        await battle(status: BattleStatus.closed);
+
+        final read = await logs.read(caller: 'a-red', battleId: 'b-1');
+
+        expect(read.lines, isNotEmpty);
+      },
+    );
+
     test('decision 249 names the players of a battle, running or ended, to '
         'a player of it', () async {
       await battle(status: BattleStatus.running);
