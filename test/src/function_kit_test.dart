@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:battle_backend/battle_backend.dart';
 import 'package:test/test.dart';
 
@@ -75,9 +77,10 @@ void main() {
 }
 
 class _Request {
-  new(this.bodyJson, this.headers);
+  new(Object? body, this.headers)
+    : bodyText = body == null ? '' : jsonEncode(body);
 
-  final Object? bodyJson;
+  final String bodyText;
   final Map<String, String> headers;
 }
 
@@ -139,6 +142,19 @@ void serveTests() {
         return {};
       }, anyone: true);
       expect(event.res.status, 200);
+    });
+
+    test('decision 143 a schedule sends no body: the run gets null', () async {
+      final schedule = _Context(null, {});
+      Object? seen = 'not run';
+
+      await serve(schedule, _environment, (execution) async {
+        seen = execution.body;
+        return {'done': true};
+      }, anyone: true);
+
+      expect(seen, isNull);
+      expect(schedule.res.status, equals(200));
     });
   });
 }

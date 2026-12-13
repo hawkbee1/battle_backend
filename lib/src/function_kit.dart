@@ -1,5 +1,7 @@
 // The Open Runtimes Dart executor passes [serve] an untyped `context`.
 // ignore_for_file: avoid_dynamic_calls
+import 'dart:convert';
+
 import 'package:battle_backend/src/refused.dart';
 import 'package:dart_appwrite/dart_appwrite.dart';
 
@@ -74,7 +76,7 @@ final class Execution {
   /// schedule.
   final String caller;
 
-  /// The JSON body.
+  /// The JSON body; null for an empty one, as a schedule sends.
   final Object? body;
 
   /// A server client with the execution's API key.
@@ -99,7 +101,7 @@ Future<dynamic> serve(
         caller: anyone
             ? headers['x-appwrite-user-id'] as String? ?? ''
             : callerOf(headers),
-        body: request.bodyJson,
+        body: _jsonOf(request.bodyText as String),
         client: serverClient(
           environment,
           headers['x-appwrite-key'] as String? ?? '',
@@ -110,3 +112,7 @@ Future<dynamic> serve(
   context.log('$status $body');
   return context.res.json(body, status);
 }
+
+/// The JSON of a request's body [text]; null when it is empty: a schedule
+/// sends no body.
+Object? _jsonOf(String text) => text.isEmpty ? null : jsonDecode(text);
