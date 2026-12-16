@@ -10,6 +10,7 @@ export 'src/battle_hosts.dart';
 export 'src/battle_logs.dart';
 export 'src/function_kit.dart';
 export 'src/guilds.dart';
+export 'src/names.dart';
 export 'src/refused.dart';
 export 'src/rows.dart';
 export 'src/wars.dart';

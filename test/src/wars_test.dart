@@ -316,6 +316,26 @@ void main() {
       units: [KeptUnit(id: 'u-1', type: 'soldier', xpEarned: 80)],
     );
 
+    test('UNIT-45, UNIT-46: a section keeps its names over a battle', () async {
+      await b.names.rename(caller: 'p-1', sectionId: red, name: 'Blue One');
+      await b.names.rename(
+        caller: 'p-1',
+        sectionId: red,
+        name: 'Big Joe',
+        unitId: 'u-1',
+      );
+      await endWith(
+        'b-1',
+        BattleResult(winner: 'team-1', sections: {red: kept}),
+      );
+
+      expect(await b.wars.end('b-1'), isTrue);
+
+      final section = await b.section(red);
+      expect(section.name, equals('Blue One'));
+      expect(section.unitName('u-1'), equals('Big Joe'));
+    });
+
     test('carries each section over, gives its guild what it earned, and '
         'goes on to the next battle', () async {
       expect(await b.wars.end('b-1'), isFalse);

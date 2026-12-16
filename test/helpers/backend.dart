@@ -34,6 +34,7 @@ final class Backend {
   final rows = MemoryRows();
   late final wars = Wars(rows: rows, admins: FakeAdmins(), data: planData());
   late final guilds = Guilds(rows: rows, wars: wars);
+  late final names = Names(rows: rows);
 
   /// The section [sectionId].
   Future<SectionRow> section(String sectionId) async => SectionRow.fromData(

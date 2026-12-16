@@ -77,6 +77,22 @@ void main() {
       expect((await b.section(other)).guildId, isNull);
     });
 
+    test('UNIT-45, UNIT-46: a section keeps its names in a guild', () async {
+      await b.names.rename(caller: 'p-1', sectionId: chief, name: 'Blue One');
+      await b.names.rename(
+        caller: 'p-1',
+        sectionId: chief,
+        name: 'Big Joe',
+        unitId: 'unit-3',
+      );
+      await ask(GuildAction.create);
+      await ask(GuildAction.disband);
+
+      final section = await b.section(chief);
+      expect(section.name, equals('Blue One'));
+      expect(section.unitName('unit-3'), equals('Big Joe'));
+    });
+
     test('refuses what the rules refuse', () async {
       expect(
         () => ask(GuildAction.create, caller: 'p-2', section: other),
