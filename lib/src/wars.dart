@@ -279,11 +279,10 @@ final class Wars {
     for (final section in sections) {
       final kept = result.sections[section.id];
       if (kept == null) continue;
-      await rows.put(
-        AppwriteIds.sectionsTableId,
-        section.id,
-        section.copyWith(kept: kept).toData(),
-      );
+      // Only what it keeps: its player may rename it meanwhile (Names).
+      await rows.update(AppwriteIds.sectionsTableId, section.id, {
+        'kept': section.copyWith(kept: kept).toData()['kept'],
+      });
       if (section.guildId case final guild?) {
         earned[guild] = (earned[guild] ?? 0) + (result.earned[section.id] ?? 0);
       }

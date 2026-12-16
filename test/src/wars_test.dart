@@ -333,7 +333,7 @@ void main() {
 
       final section = await b.section(red);
       expect(section.name, equals('Blue One'));
-      expect(section.unitName('u-1'), equals('Big Joe'));
+      expect(section.unitNames['u-1'], equals('Big Joe'));
     });
 
     test('carries each section over, gives its guild what it earned, and '

@@ -40,6 +40,15 @@ final class AppwriteRows implements Rows {
   );
 
   @override
+  Future<void> update(String table, String id, RowData data) =>
+      tables.updateRow(
+        databaseId: AppwriteIds.databaseId,
+        tableId: table,
+        rowId: id,
+        data: data,
+      );
+
+  @override
   Future<void> delete(String table, String id) async {
     try {
       await tables.deleteRow(

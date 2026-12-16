@@ -31,6 +31,20 @@ void main() {
       expect(integerOf(null, 'seed'), isNull);
     });
 
+    test('reads an optional text field of a body, null when there is none', () {
+      expect(optionalTextOf({'unitId': 'u-1'}, 'unitId'), 'u-1');
+      expect(optionalTextOf({'name': 'Joe'}, 'unitId'), isNull);
+      expect(optionalTextOf(null, 'unitId'), isNull);
+      expect(
+        () => optionalTextOf({'unitId': 3}, 'unitId'),
+        throwsA(
+          isA<Refused>()
+              .having((r) => r.code, 'code', 'bad_unitId')
+              .having((r) => r.status, 'status', 400),
+        ),
+      );
+    });
+
     test('reads an object field of a body, empty when there is none', () {
       expect(
         objectOf({

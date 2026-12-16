@@ -90,7 +90,7 @@ void main() {
 
       final section = await b.section(chief);
       expect(section.name, equals('Blue One'));
-      expect(section.unitName('unit-3'), equals('Big Joe'));
+      expect(section.unitNames['unit-3'], equals('Big Joe'));
     });
 
     test('refuses what the rules refuse', () async {

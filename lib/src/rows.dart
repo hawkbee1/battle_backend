@@ -12,6 +12,11 @@ abstract interface class Rows {
   /// Writes the row [id] of [table]: creates it, or replaces its data.
   Future<void> put(String table, String id, RowData data);
 
+  /// Writes only the columns of [data] in the row [id] of [table], which
+  /// exists: a writer that owns some columns leaves the others as another
+  /// writer left them.
+  Future<void> update(String table, String id, RowData data);
+
   /// The rows of [table] whose columns hold the values of [equal].
   Future<List<Row>> find(String table, Map<String, Object> equal);
 
@@ -34,6 +39,13 @@ final class MemoryRows implements Rows {
   @override
   Future<void> put(String table, String id, RowData data) async =>
       (_tables[table] ??= {})[id] = Map.unmodifiable(data);
+
+  @override
+  Future<void> update(String table, String id, RowData data) async {
+    final row =
+        _tables[table]?[id] ?? (throw StateError('$table has no row $id'));
+    _tables[table]![id] = Map.unmodifiable({...row, ...data});
+  }
 
   @override
   Future<void> delete(String table, String id) async =>

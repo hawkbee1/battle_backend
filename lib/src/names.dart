@@ -1,5 +1,6 @@
 import 'package:battle_backend/src/refused.dart';
 import 'package:battle_backend/src/rows.dart';
+import 'package:battle_rules/battle_rules.dart';
 import 'package:hawkbee_schema/hawkbee_schema.dart';
 
 /// {@template names}
@@ -47,6 +48,11 @@ final class Names {
       if (unitId.isEmpty || unitId.length > maxUnitIdLength) {
         throw const Refused('bad_unit', status: 400);
       }
+      if (given != null &&
+          !section.unitNames.containsKey(unitId) &&
+          section.unitNames.length >= maxUnitNames) {
+        throw const Refused('too_many_names', status: 400);
+      }
       renamed = section.copyWith(
         unitNames: {
           for (final MapEntry(:key, :value) in section.unitNames.entries)
@@ -55,7 +61,15 @@ final class Names {
         },
       );
     }
-    await rows.put(AppwriteIds.sectionsTableId, sectionId, renamed.toData());
+    // Only the name columns: a carry-over or a guild may write the rest of
+    // the row meanwhile (Wars.end, Guilds).
+    final data = renamed.toData();
+    await rows.update(AppwriteIds.sectionsTableId, sectionId, {
+      if (unitId == null)
+        'name': data['name']
+      else
+        'unit_names': data['unit_names'],
+    });
     return renamed;
   }
 }

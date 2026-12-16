@@ -79,7 +79,17 @@ void main() {
         ),
       ).thenThrow(AppwriteException('down', 503));
 
+      when(
+        () => tables.updateRow(
+          databaseId: 'hawkbee',
+          tableId: 'wars',
+          rowId: 'w',
+          data: const {'over': false},
+        ),
+      ).thenAnswer((_) async => _row('w', const {}));
+
       await rows.put('wars', 'w', const {'over': true});
+      await rows.update('wars', 'w', const {'over': false});
       await rows.delete('wars', 'w');
       await rows.delete('wars', 'x');
       expect(() => rows.delete('wars', 'y'), throwsA(isA<AppwriteException>()));
@@ -89,6 +99,14 @@ void main() {
           tableId: 'wars',
           rowId: 'w',
           data: const {'over': true},
+        ),
+      ).called(1);
+      verify(
+        () => tables.updateRow(
+          databaseId: 'hawkbee',
+          tableId: 'wars',
+          rowId: 'w',
+          data: const {'over': false},
         ),
       ).called(1);
     });
@@ -154,6 +172,15 @@ void main() {
       expect(refused.toString(), 'refused: already_in_war');
       expect(Refused.unknown('war').status, 404);
       expect(Refused.notAdmin.status, 403);
+    });
+
+    test('rows in memory update only the columns given', () async {
+      final rows = MemoryRows();
+      await rows.put('t', 'a', const {'k': 1, 'l': 2});
+      await rows.update('t', 'a', const {'l': 3});
+
+      expect(await rows.get('t', 'a'), {'k': 1, 'l': 3});
+      expect(() => rows.update('t', 'b', const {'l': 3}), throwsStateError);
     });
 
     test('rows in memory are found by their columns', () async {

@@ -130,17 +130,10 @@ final class Guilds {
     final now = after?.roles.keys.toSet() ?? const <String>{};
     for (final id in {...before, ...now}) {
       if (before.contains(id) == now.contains(id)) continue;
-      final member = SectionRow.fromData(
-        id,
-        (await rows.get(AppwriteIds.sectionsTableId, id))!,
-      );
-      await rows.put(
-        AppwriteIds.sectionsTableId,
-        id,
-        member
-            .copyWith(guildId: () => now.contains(id) ? guildId : null)
-            .toData(),
-      );
+      // Only its guild: its player may rename it meanwhile (Names).
+      await rows.update(AppwriteIds.sectionsTableId, id, {
+        'guild_id': now.contains(id) ? guildId : null,
+      });
     }
     if (after == null) {
       await rows.delete(AppwriteIds.guildsTableId, guildId);

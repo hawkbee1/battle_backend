@@ -26,6 +26,15 @@ String textOf(Object? body, String key) => switch (_field(body, key)) {
   _ => throw Refused('no_$key', status: 400),
 };
 
+/// The text field [key] of [body], or null when there is none.
+///
+/// Throws a [Refused] with 400 when the field is not a text.
+String? optionalTextOf(Object? body, String key) => switch (_field(body, key)) {
+  null => null,
+  final String value => value,
+  _ => throw Refused('bad_$key', status: 400),
+};
+
 /// The whole number field [key] of [body], or null when there is none.
 int? integerOf(Object? body, String key) => switch (_field(body, key)) {
   final int value => value,
