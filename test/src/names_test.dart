@@ -124,7 +124,7 @@ void main() {
       expect(() => rename('a\tb', unitId: 'unit-3'), refused('bad_name', 400));
     });
 
-    test('an empty or 37-character unit ID', () {
+    test('an empty or 65-character unit ID', () {
       expect(() => rename('Joe', unitId: ''), refused('bad_unit', 400));
       expect(
         () => rename('Joe', unitId: 'u' * (maxUnitIdLength + 1)),
@@ -132,11 +132,16 @@ void main() {
       );
     });
 
-    test('takes a 36-character unit ID', () async {
+    test('takes a 64-character unit ID and a commander ID of 42', () async {
       final id = 'u' * maxUnitIdLength;
       await rename('Joe', unitId: id);
 
-      expect((await b.section(mine)).unitName(id), equals('Joe'));
+      final commander = '$mine-commander';
+      await rename('Big Joe', unitId: commander);
+
+      final section = await b.section(mine);
+      expect(section.unitName(id), equals('Joe'));
+      expect(section.unitName(commander), equals('Big Joe'));
     });
   });
 }
