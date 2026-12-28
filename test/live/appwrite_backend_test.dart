@@ -48,7 +48,6 @@ void main() {
         id: running.id,
         warId: warId,
         mapId: running.mapId,
-        seed: running.seed,
         status: BattleStatus.ended,
         teams: running.teams,
         winner: 'team-1',

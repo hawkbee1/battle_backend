@@ -56,7 +56,6 @@ void main() {
             id: 'b-1',
             warId: 'w-1',
             mapId: 'valley',
-            seed: 1,
             status: status,
             teams: {
               'red': [_red],

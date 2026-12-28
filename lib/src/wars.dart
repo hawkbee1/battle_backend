@@ -65,6 +65,15 @@ final class Wars {
         (throw Refused.unknown('battle')),
   );
 
+  /// The seed of the battle [battleId], in the seeds table that no client
+  /// reads.
+  ///
+  /// Throws a [StateError] for a battle with no seed.
+  Future<int> _seed(String battleId) async => SeedRow.fromData(
+    await rows.get(AppwriteIds.battleSeedsTableId, battleId) ??
+        (throw StateError('the battle $battleId has no seed')),
+  ).seed;
+
   Future<List<SectionRow>> _sections(String warId) async => [
     for (final row in await rows.find(AppwriteIds.sectionsTableId, {
       'war_id': warId,
@@ -170,7 +179,7 @@ final class Wars {
             team: ids.length,
         },
         XorshiftRandom(
-          running.seed + running.teams.values.expand((t) => t).length,
+          await _seed(current) + running.teams.values.expand((t) => t).length,
         ),
       );
       await rows.put(
@@ -193,6 +202,10 @@ final class Wars {
   /// [mapId], with the random of [seed], after the others (SOC-16). The
   /// host names the battle's files after [battleId], so it must be one
   /// ([isBattleId]): at most [maxBattleIdLength] characters.
+  ///
+  /// The seed goes in the seeds table, which no client reads, before the
+  /// battle's row, which every signed-in account reads: with it, a player
+  /// could foresee the battle's draws.
   ///
   /// The battle plays with the plan's settings, except those [settings]
   /// override, in the shape of `battle.yaml` (decisions 172, 238): a testing
@@ -224,8 +237,12 @@ final class Wars {
       id: battleId,
       warId: warId,
       mapId: mapId,
-      seed: seed,
       settings: settings,
+    );
+    await rows.put(
+      AppwriteIds.battleSeedsTableId,
+      battleId,
+      SeedRow(seed: seed).toData(),
     );
     await rows.put(AppwriteIds.battlesTableId, battleId, battle.toData());
     await _putWar(planned);

@@ -22,7 +22,6 @@ void main() {
         id: 'b-1',
         warId: 'w-1',
         mapId: 'saint_lo',
-        seed: 1,
         status: status,
         teams: const {
           't-1': ['s-1'],

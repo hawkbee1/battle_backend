@@ -121,6 +121,25 @@ void main() {
       },
     );
 
+    test('puts the seed of a battle in the seeds table, never in its row, '
+        'which every signed-in account reads', () async {
+      await b.wars.create(caller: 'admin', warId: 'w-1');
+
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 1234,
+      );
+      await b.wars.start(caller: 'admin', battleId: 'b-1');
+
+      final row = await b.rows.get(AppwriteIds.battlesTableId, 'b-1');
+      final seed = await b.rows.get(AppwriteIds.battleSeedsTableId, 'b-1');
+      expect(row, isNot(contains('seed')));
+      expect(SeedRow.fromData(seed!).seed, 1234);
+    });
+
     test('plans battles in order and starts the next one', () async {
       await b.wars.create(caller: 'admin', warId: 'w-1');
       await b.wars.plan(
@@ -263,6 +282,56 @@ void main() {
       expect([...teams['team-1']!, ...teams['team-2']!], hasLength(5));
       expect(late, everyElement(isNotEmpty));
     });
+
+    test('SOC-02 decision 211 a tie is drawn with the seed of the seeds '
+        'table', () async {
+      /// The team the third newcomer gets, two equal teams of one section
+      /// each, in a battle of [seed].
+      Future<String> drawnWith(int seed) async {
+        final backend = Backend();
+        await backend.wars.create(caller: 'admin', warId: 'w-1');
+        for (final player in ['p-1', 'p-2']) {
+          final section = await backend.wars.join(caller: player, warId: 'w-1');
+          await backend.raise(section.id, 1000);
+        }
+        await backend.wars.plan(
+          caller: 'admin',
+          warId: 'w-1',
+          battleId: 'b-1',
+          mapId: 'valley',
+          seed: seed,
+        );
+        final started = await backend.wars.start(
+          caller: 'admin',
+          battleId: 'b-1',
+        );
+        expect(started.teams.values.map((ids) => ids.length), [1, 1]);
+        final late = await backend.wars.join(caller: 'p-3', warId: 'w-1');
+        final teams = (await backend.wars.battle('b-1')).teams;
+        return teams.keys.singleWhere((team) => teams[team]!.contains(late.id));
+      }
+
+      const seeds = [1, 31337, 65536, 1000003, 123456789, 987654321];
+      final drawn = [for (final seed in seeds) await drawnWith(seed)];
+
+      expect(drawn.toSet(), {'team-1', 'team-2'});
+      expect([for (final seed in seeds) await drawnWith(seed)], drawn);
+    });
+
+    test('fails on a running battle whose seed is missing', () async {
+      await join('p-1');
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 3,
+      );
+      await b.wars.start(caller: 'admin', battleId: 'b-1');
+      await b.rows.delete(AppwriteIds.battleSeedsTableId, 'b-1');
+
+      await expectLater(join('p-2'), throwsStateError);
+    });
   });
 
   group('UNIT-30 SOC-17 the end of a battle', () {
@@ -301,7 +370,6 @@ void main() {
           id: battleId,
           warId: 'w-1',
           mapId: running.mapId,
-          seed: running.seed,
           status: BattleStatus.ended,
           teams: running.teams,
           winner: result.winner,
