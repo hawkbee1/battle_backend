@@ -228,8 +228,8 @@ void main() {
 
         expect(section.id, sectionIdOf('w-1', 'p-1'));
         expect(section.id, hasLength(32));
-        expect(section.kept.money, 500);
-        expect(section.kept.units.single.type, 'commander');
+        expect((await b.kept(section.id)).money, 500);
+        expect((await b.kept(section.id)).units.single.type, 'commander');
         expect((await b.wars.war('w-1')).sections, {'p-1': section.id});
         expect(await b.section(section.id), isA<SectionRow>());
         expect(
@@ -242,6 +242,33 @@ void main() {
         );
       },
     );
+
+    test('decision 232 puts what a section keeps in its own table, never in '
+        'its row, which every signed-in account reads', () async {
+      final section = await join('p-1');
+
+      final row = await b.rows.get(AppwriteIds.sectionsTableId, section);
+      final kept = await b.rows.get(AppwriteIds.sectionKeptTableId, section);
+      expect(row, isNot(contains('kept')));
+      expect(KeptRow.fromData(kept!).kept.money, 500);
+    });
+
+    test('fails to form teams with a section that keeps nothing', () async {
+      final section = await join('p-1');
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 3,
+      );
+      await b.rows.delete(AppwriteIds.sectionKeptTableId, section);
+
+      await expectLater(
+        b.wars.start(caller: 'admin', battleId: 'b-1'),
+        throwsStateError,
+      );
+    });
 
     test('SOC-02 during a battle, into its weakest team', () async {
       final first = await join('p-1');
@@ -418,8 +445,12 @@ void main() {
 
       expect(await b.wars.end('b-1'), isTrue);
 
-      expect((await b.section(red)).kept.toJson(), kept.toJson());
-      expect((await b.section(blue)).kept.money, 500);
+      expect((await b.kept(red)).toJson(), kept.toJson());
+      expect((await b.kept(blue)).money, 500);
+      expect(
+        await b.rows.get(AppwriteIds.sectionsTableId, red),
+        isNot(contains('kept')),
+      );
       final guild = GuildRow.fromData(
         'g-1',
         (await b.rows.get(AppwriteIds.guildsTableId, 'g-1'))!,

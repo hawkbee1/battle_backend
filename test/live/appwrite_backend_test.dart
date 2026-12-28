@@ -63,11 +63,7 @@ void main() {
     final war = await wars.war(warId);
     expect(war.current, isNull);
     expect(war.planned, ['b2$run']);
-    final kept = SectionRow.fromData(
-      section.id,
-      (await rows.get(AppwriteIds.sectionsTableId, section.id))!,
-    ).kept;
-    expect(kept.money, 777);
+    expect((await wars.kept(section.id)).money, 777);
     expect(
       (await wars.start(caller: 'admin', battleId: 'b2$run')).status,
       BattleStatus.running,

@@ -81,6 +81,21 @@ final class Wars {
       SectionRow.fromData(row.id, row.data),
   ];
 
+  /// What the section [sectionId] keeps (UNIT-30), in the table that no
+  /// client reads: other sections' units are hidden (decision 232).
+  ///
+  /// Throws a [StateError] for a section with no such row.
+  Future<KeptSection> kept(String sectionId) async => KeptRow.fromData(
+    await rows.get(AppwriteIds.sectionKeptTableId, sectionId) ??
+        (throw StateError('the section $sectionId keeps nothing')),
+  ).kept;
+
+  Future<void> _putKept(String sectionId, KeptSection kept) => rows.put(
+    AppwriteIds.sectionKeptTableId,
+    sectionId,
+    KeptRow(kept: kept).toData(),
+  );
+
   Future<void> _putWar(War war) => rows.put(
     AppwriteIds.warsTableId,
     war.id,
@@ -108,16 +123,19 @@ final class Wars {
     WarRefused(:final reason) => throw Refused.rule(reason),
   };
 
-  double _power(SectionRow section) => _teams.sectionPower(
-    sectionXp: section.kept.xp,
-    units: [
-      for (final unit in section.kept.units)
-        (
-          type: data.units.unitTypes[unit.type]!,
-          xp: UnitXp(earned: unit.xpEarned, unspent: unit.xpUnspent),
-        ),
-    ],
-  );
+  Future<double> _power(SectionRow section) async {
+    final kept = await this.kept(section.id);
+    return _teams.sectionPower(
+      sectionXp: kept.xp,
+      units: [
+        for (final unit in kept.units)
+          (
+            type: data.units.unitTypes[unit.type]!,
+            xp: UnitXp(earned: unit.xpEarned, unspent: unit.xpUnspent),
+          ),
+      ],
+    );
+  }
 
   /// [caller], an admin, creates the war [warId], whose sections start
   /// with [minStartingMoney] w€, the plan's floor by default (SOC-10).
@@ -142,6 +160,9 @@ final class Wars {
   /// war's starting money and a commander (SOC-15, SOC-30). During a
   /// battle, the section joins the team with the lowest power per section,
   /// a tie drawn with a random of the battle's seed (SOC-02, decision 211).
+  ///
+  /// What the section keeps goes in its own table, which no client reads,
+  /// before the section's row, which every signed-in account reads.
   Future<SectionRow> join({
     required String caller,
     required String warId,
@@ -151,11 +172,10 @@ final class Wars {
     final joined = _changed(
       _rules(row).join(playerId: caller, sectionId: sectionId),
     );
-    final section = SectionRow(
-      id: sectionId,
-      warId: warId,
-      accountId: caller,
-      kept: KeptSection(
+    final section = SectionRow(id: sectionId, warId: warId, accountId: caller);
+    await _putKept(
+      sectionId,
+      KeptSection(
         money: row.minStartingMoney,
         xp: 0,
         units: [KeptUnit(id: '$sectionId-commander', type: 'commander')],
@@ -169,7 +189,7 @@ final class Wars {
         for (final MapEntry(key: team, value: ids) in running.teams.entries)
           team: [
             for (final other in await _sections(warId))
-              if (ids.contains(other.id)) _power(other),
+              if (ids.contains(other.id)) await _power(other),
           ].fold<double>(0, (sum, power) => sum + power),
       };
       final team = _teams.newcomerTeam(
@@ -267,7 +287,7 @@ final class Wars {
       for (final section in await _sections(row.id))
         TeamSection(
           sectionId: section.id,
-          power: _power(section),
+          power: await _power(section),
           guildId: section.guildId,
         ),
     ]);
@@ -283,10 +303,11 @@ final class Wars {
   }
 
   /// Carries over the battle [battleId], which its host ended with its
-  /// result: each section keeps what it had at its end (UNIT-30), each
-  /// guild earns what its sections earned in it (SOC-47), and the war goes
-  /// on to its next battle, or ends (SOC-17). A battle already carried
-  /// over, or not ended, changes nothing: the answer is false.
+  /// result: each section keeps what it had at its end (UNIT-30), in the
+  /// table that no client reads, each guild earns what its sections earned
+  /// in it (SOC-47), and the war goes on to its next battle, or ends
+  /// (SOC-17). A battle already carried over, or not ended, changes
+  /// nothing: the answer is false.
   Future<bool> end(String battleId) async {
     final ended = await battle(battleId);
     final result = ended.result;
@@ -296,10 +317,7 @@ final class Wars {
     for (final section in sections) {
       final kept = result.sections[section.id];
       if (kept == null) continue;
-      // Only what it keeps: its player may rename it meanwhile (Names).
-      await rows.update(AppwriteIds.sectionsTableId, section.id, {
-        'kept': section.copyWith(kept: kept).toData()['kept'],
-      });
+      await _putKept(section.id, kept);
       if (section.guildId case final guild?) {
         earned[guild] = (earned[guild] ?? 0) + (result.earned[section.id] ?? 0);
       }

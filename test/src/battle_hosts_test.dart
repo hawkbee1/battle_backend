@@ -34,12 +34,7 @@ void main() {
     Future<void> section(String id, String warId, String accountId) => rows.put(
       AppwriteIds.sectionsTableId,
       id,
-      SectionRow(
-        id: id,
-        warId: warId,
-        accountId: accountId,
-        kept: const KeptSection(money: 0, xp: 0),
-      ).toData(),
+      SectionRow(id: id, warId: warId, accountId: accountId).toData(),
     );
 
     setUp(() async {
