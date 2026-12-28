@@ -121,6 +121,25 @@ void main() {
       },
     );
 
+    test('puts the seed of a battle in the seeds table, never in its row, '
+        'which every signed-in account reads', () async {
+      await b.wars.create(caller: 'admin', warId: 'w-1');
+
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 1234,
+      );
+      await b.wars.start(caller: 'admin', battleId: 'b-1');
+
+      final row = await b.rows.get(AppwriteIds.battlesTableId, 'b-1');
+      final seed = await b.rows.get(AppwriteIds.battleSeedsTableId, 'b-1');
+      expect(row, isNot(contains('seed')));
+      expect(SeedRow.fromData(seed!).seed, 1234);
+    });
+
     test('plans battles in order and starts the next one', () async {
       await b.wars.create(caller: 'admin', warId: 'w-1');
       await b.wars.plan(
@@ -209,8 +228,8 @@ void main() {
 
         expect(section.id, sectionIdOf('w-1', 'p-1'));
         expect(section.id, hasLength(32));
-        expect(section.kept.money, 500);
-        expect(section.kept.units.single.type, 'commander');
+        expect((await b.kept(section.id)).money, 500);
+        expect((await b.kept(section.id)).units.single.type, 'commander');
         expect((await b.wars.war('w-1')).sections, {'p-1': section.id});
         expect(await b.section(section.id), isA<SectionRow>());
         expect(
@@ -223,6 +242,33 @@ void main() {
         );
       },
     );
+
+    test('decision 232 puts what a section keeps in its own table, never in '
+        'its row, which every signed-in account reads', () async {
+      final section = await join('p-1');
+
+      final row = await b.rows.get(AppwriteIds.sectionsTableId, section);
+      final kept = await b.rows.get(AppwriteIds.sectionKeptTableId, section);
+      expect(row, isNot(contains('kept')));
+      expect(KeptRow.fromData(kept!).kept.money, 500);
+    });
+
+    test('fails to form teams with a section that keeps nothing', () async {
+      final section = await join('p-1');
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 3,
+      );
+      await b.rows.delete(AppwriteIds.sectionKeptTableId, section);
+
+      await expectLater(
+        b.wars.start(caller: 'admin', battleId: 'b-1'),
+        throwsStateError,
+      );
+    });
 
     test('SOC-02 during a battle, into its weakest team', () async {
       final first = await join('p-1');
@@ -263,6 +309,56 @@ void main() {
       expect([...teams['team-1']!, ...teams['team-2']!], hasLength(5));
       expect(late, everyElement(isNotEmpty));
     });
+
+    test('SOC-02 decision 211 a tie is drawn with the seed of the seeds '
+        'table', () async {
+      /// The team the third newcomer gets, two equal teams of one section
+      /// each, in a battle of [seed].
+      Future<String> drawnWith(int seed) async {
+        final backend = Backend();
+        await backend.wars.create(caller: 'admin', warId: 'w-1');
+        for (final player in ['p-1', 'p-2']) {
+          final section = await backend.wars.join(caller: player, warId: 'w-1');
+          await backend.raise(section.id, 1000);
+        }
+        await backend.wars.plan(
+          caller: 'admin',
+          warId: 'w-1',
+          battleId: 'b-1',
+          mapId: 'valley',
+          seed: seed,
+        );
+        final started = await backend.wars.start(
+          caller: 'admin',
+          battleId: 'b-1',
+        );
+        expect(started.teams.values.map((ids) => ids.length), [1, 1]);
+        final late = await backend.wars.join(caller: 'p-3', warId: 'w-1');
+        final teams = (await backend.wars.battle('b-1')).teams;
+        return teams.keys.singleWhere((team) => teams[team]!.contains(late.id));
+      }
+
+      const seeds = [1, 31337, 65536, 1000003, 123456789, 987654321];
+      final drawn = [for (final seed in seeds) await drawnWith(seed)];
+
+      expect(drawn.toSet(), {'team-1', 'team-2'});
+      expect([for (final seed in seeds) await drawnWith(seed)], drawn);
+    });
+
+    test('fails on a running battle whose seed is missing', () async {
+      await join('p-1');
+      await b.wars.plan(
+        caller: 'admin',
+        warId: 'w-1',
+        battleId: 'b-1',
+        mapId: 'valley',
+        seed: 3,
+      );
+      await b.wars.start(caller: 'admin', battleId: 'b-1');
+      await b.rows.delete(AppwriteIds.battleSeedsTableId, 'b-1');
+
+      await expectLater(join('p-2'), throwsStateError);
+    });
   });
 
   group('UNIT-30 SOC-17 the end of a battle', () {
@@ -292,22 +388,18 @@ void main() {
       await b.wars.start(caller: 'admin', battleId: 'b-1');
     });
 
+    /// Ends [battleId] as its host does: its result in the results table
+    /// first, then its status and winner in its row.
     Future<void> endWith(String battleId, BattleResult result) async {
-      final running = await b.wars.battle(battleId);
       await b.rows.put(
-        AppwriteIds.battlesTableId,
+        AppwriteIds.battleResultsTableId,
         battleId,
-        BattleRow(
-          id: battleId,
-          warId: 'w-1',
-          mapId: running.mapId,
-          seed: running.seed,
-          status: BattleStatus.ended,
-          teams: running.teams,
-          winner: result.winner,
-          result: result,
-        ).toData(),
+        ResultRow(result: result).toData(),
       );
+      await b.rows.update(AppwriteIds.battlesTableId, battleId, {
+        'status': BattleStatus.ended.name,
+        'winner': result.winner,
+      });
     }
 
     const kept = KeptSection(
@@ -350,8 +442,12 @@ void main() {
 
       expect(await b.wars.end('b-1'), isTrue);
 
-      expect((await b.section(red)).kept.toJson(), kept.toJson());
-      expect((await b.section(blue)).kept.money, 500);
+      expect((await b.kept(red)).toJson(), kept.toJson());
+      expect((await b.kept(blue)).money, 500);
+      expect(
+        await b.rows.get(AppwriteIds.sectionsTableId, red),
+        isNot(contains('kept')),
+      );
       final guild = GuildRow.fromData(
         'g-1',
         (await b.rows.get(AppwriteIds.guildsTableId, 'g-1'))!,
@@ -364,6 +460,39 @@ void main() {
       expect((await b.wars.battle('b-1')).status, BattleStatus.closed);
       expect(await b.wars.end('b-1'), isFalse);
     });
+
+    test(
+      'decision 232 reads the result in the results table, which no '
+      'client reads: an ended battle with none there changes nothing',
+      () async {
+        await b.rows.update(AppwriteIds.battlesTableId, 'b-1', {
+          'status': BattleStatus.ended.name,
+          'winner': 'team-1',
+        });
+
+        expect(await b.wars.end('b-1'), isFalse);
+        expect((await b.wars.war('w-1')).current, 'b-1');
+
+        await b.rows.put(
+          AppwriteIds.battleResultsTableId,
+          'b-1',
+          ResultRow(
+            result: BattleResult(winner: 'team-1', sections: {red: kept}),
+          ).toData(),
+        );
+
+        expect(await b.wars.end('b-1'), isTrue);
+        expect((await b.kept(red)).toJson(), kept.toJson());
+        expect(
+          await b.rows.get(AppwriteIds.battlesTableId, 'b-1'),
+          isNot(contains('result')),
+        );
+        expect(
+          await b.rows.get(AppwriteIds.battleResultsTableId, 'b-1'),
+          isNotNull,
+        );
+      },
+    );
 
     test('ends the war when nothing else is planned', () async {
       await endWith('b-1', const BattleResult(winner: 'team-2', sections: {}));

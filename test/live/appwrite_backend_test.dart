@@ -41,34 +41,29 @@ void main() {
       );
     }
     final running = await wars.start(caller: 'admin', battleId: 'b1$run');
+    // As the host ends it: its result first, in the table no client reads,
+    // then its status and winner in its row.
     await rows.put(
-      AppwriteIds.battlesTableId,
+      AppwriteIds.battleResultsTableId,
       running.id,
-      BattleRow(
-        id: running.id,
-        warId: warId,
-        mapId: running.mapId,
-        seed: running.seed,
-        status: BattleStatus.ended,
-        teams: running.teams,
-        winner: 'team-1',
+      ResultRow(
         result: BattleResult(
           winner: 'team-1',
           sections: {section.id: const KeptSection(money: 777, xp: 12)},
         ),
       ).toData(),
     );
+    await rows.update(AppwriteIds.battlesTableId, running.id, {
+      'status': BattleStatus.ended.name,
+      'winner': 'team-1',
+    });
 
     expect(await wars.end(running.id), isTrue);
 
     final war = await wars.war(warId);
     expect(war.current, isNull);
     expect(war.planned, ['b2$run']);
-    final kept = SectionRow.fromData(
-      section.id,
-      (await rows.get(AppwriteIds.sectionsTableId, section.id))!,
-    ).kept;
-    expect(kept.money, 777);
+    expect((await wars.kept(section.id)).money, 777);
     expect(
       (await wars.start(caller: 'admin', battleId: 'b2$run')).status,
       BattleStatus.running,

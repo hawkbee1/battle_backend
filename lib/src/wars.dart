@@ -65,12 +65,36 @@ final class Wars {
         (throw Refused.unknown('battle')),
   );
 
+  /// The seed of the battle [battleId], in the seeds table that no client
+  /// reads.
+  ///
+  /// Throws a [StateError] for a battle with no seed.
+  Future<int> _seed(String battleId) async => SeedRow.fromData(
+    await rows.get(AppwriteIds.battleSeedsTableId, battleId) ??
+        (throw StateError('the battle $battleId has no seed')),
+  ).seed;
+
   Future<List<SectionRow>> _sections(String warId) async => [
     for (final row in await rows.find(AppwriteIds.sectionsTableId, {
       'war_id': warId,
     }))
       SectionRow.fromData(row.id, row.data),
   ];
+
+  /// What the section [sectionId] keeps (UNIT-30), in the table that no
+  /// client reads: other sections' units are hidden (decision 232).
+  ///
+  /// Throws a [StateError] for a section with no such row.
+  Future<KeptSection> kept(String sectionId) async => KeptRow.fromData(
+    await rows.get(AppwriteIds.sectionKeptTableId, sectionId) ??
+        (throw StateError('the section $sectionId keeps nothing')),
+  ).kept;
+
+  Future<void> _putKept(String sectionId, KeptSection kept) => rows.put(
+    AppwriteIds.sectionKeptTableId,
+    sectionId,
+    KeptRow(kept: kept).toData(),
+  );
 
   Future<void> _putWar(War war) => rows.put(
     AppwriteIds.warsTableId,
@@ -99,16 +123,19 @@ final class Wars {
     WarRefused(:final reason) => throw Refused.rule(reason),
   };
 
-  double _power(SectionRow section) => _teams.sectionPower(
-    sectionXp: section.kept.xp,
-    units: [
-      for (final unit in section.kept.units)
-        (
-          type: data.units.unitTypes[unit.type]!,
-          xp: UnitXp(earned: unit.xpEarned, unspent: unit.xpUnspent),
-        ),
-    ],
-  );
+  Future<double> _power(SectionRow section) async {
+    final kept = await this.kept(section.id);
+    return _teams.sectionPower(
+      sectionXp: kept.xp,
+      units: [
+        for (final unit in kept.units)
+          (
+            type: data.units.unitTypes[unit.type]!,
+            xp: UnitXp(earned: unit.xpEarned, unspent: unit.xpUnspent),
+          ),
+      ],
+    );
+  }
 
   /// [caller], an admin, creates the war [warId], whose sections start
   /// with [minStartingMoney] w€, the plan's floor by default (SOC-10).
@@ -133,6 +160,9 @@ final class Wars {
   /// war's starting money and a commander (SOC-15, SOC-30). During a
   /// battle, the section joins the team with the lowest power per section,
   /// a tie drawn with a random of the battle's seed (SOC-02, decision 211).
+  ///
+  /// What the section keeps goes in its own table, which no client reads,
+  /// before the section's row, which every signed-in account reads.
   Future<SectionRow> join({
     required String caller,
     required String warId,
@@ -142,11 +172,10 @@ final class Wars {
     final joined = _changed(
       _rules(row).join(playerId: caller, sectionId: sectionId),
     );
-    final section = SectionRow(
-      id: sectionId,
-      warId: warId,
-      accountId: caller,
-      kept: KeptSection(
+    final section = SectionRow(id: sectionId, warId: warId, accountId: caller);
+    await _putKept(
+      sectionId,
+      KeptSection(
         money: row.minStartingMoney,
         xp: 0,
         units: [KeptUnit(id: '$sectionId-commander', type: 'commander')],
@@ -160,7 +189,7 @@ final class Wars {
         for (final MapEntry(key: team, value: ids) in running.teams.entries)
           team: [
             for (final other in await _sections(warId))
-              if (ids.contains(other.id)) _power(other),
+              if (ids.contains(other.id)) await _power(other),
           ].fold<double>(0, (sum, power) => sum + power),
       };
       final team = _teams.newcomerTeam(
@@ -170,7 +199,7 @@ final class Wars {
             team: ids.length,
         },
         XorshiftRandom(
-          running.seed + running.teams.values.expand((t) => t).length,
+          await _seed(current) + running.teams.values.expand((t) => t).length,
         ),
       );
       await rows.put(
@@ -193,6 +222,10 @@ final class Wars {
   /// [mapId], with the random of [seed], after the others (SOC-16). The
   /// host names the battle's files after [battleId], so it must be one
   /// ([isBattleId]): at most [maxBattleIdLength] characters.
+  ///
+  /// The seed goes in the seeds table, which no client reads, before the
+  /// battle's row, which every signed-in account reads: with it, a player
+  /// could foresee the battle's draws.
   ///
   /// The battle plays with the plan's settings, except those [settings]
   /// override, in the shape of `battle.yaml` (decisions 172, 238): a testing
@@ -224,8 +257,12 @@ final class Wars {
       id: battleId,
       warId: warId,
       mapId: mapId,
-      seed: seed,
       settings: settings,
+    );
+    await rows.put(
+      AppwriteIds.battleSeedsTableId,
+      battleId,
+      SeedRow(seed: seed).toData(),
     );
     await rows.put(AppwriteIds.battlesTableId, battleId, battle.toData());
     await _putWar(planned);
@@ -250,7 +287,7 @@ final class Wars {
       for (final section in await _sections(row.id))
         TeamSection(
           sectionId: section.id,
-          power: _power(section),
+          power: await _power(section),
           guildId: section.guildId,
         ),
     ]);
@@ -265,24 +302,31 @@ final class Wars {
     return running;
   }
 
+  /// The result of the battle [battleId], in the results table that no
+  /// client reads: it holds every section's units (decision 232). Null
+  /// before its host wrote it.
+  Future<BattleResult?> _result(String battleId) async {
+    final data = await rows.get(AppwriteIds.battleResultsTableId, battleId);
+    return data == null ? null : ResultRow.fromData(data).result;
+  }
+
   /// Carries over the battle [battleId], which its host ended with its
-  /// result: each section keeps what it had at its end (UNIT-30), each
-  /// guild earns what its sections earned in it (SOC-47), and the war goes
-  /// on to its next battle, or ends (SOC-17). A battle already carried
-  /// over, or not ended, changes nothing: the answer is false.
+  /// result, read in the results table: each section keeps what it had at
+  /// its end (UNIT-30), in the table that no client reads, each guild earns
+  /// what its sections earned in it (SOC-47), and the war goes on to its
+  /// next battle, or ends (SOC-17). A battle already carried over, not
+  /// ended, or with no result, changes nothing: the answer is false.
   Future<bool> end(String battleId) async {
     final ended = await battle(battleId);
-    final result = ended.result;
-    if (ended.status != BattleStatus.ended || result == null) return false;
+    if (ended.status != BattleStatus.ended) return false;
+    final result = await _result(battleId);
+    if (result == null) return false;
     final sections = await _sections(ended.warId);
     final earned = <String, double>{};
     for (final section in sections) {
       final kept = result.sections[section.id];
       if (kept == null) continue;
-      // Only what it keeps: its player may rename it meanwhile (Names).
-      await rows.update(AppwriteIds.sectionsTableId, section.id, {
-        'kept': section.copyWith(kept: kept).toData()['kept'],
-      });
+      await _putKept(section.id, kept);
       if (section.guildId case final guild?) {
         earned[guild] = (earned[guild] ?? 0) + (result.earned[section.id] ?? 0);
       }

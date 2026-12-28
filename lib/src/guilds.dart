@@ -94,7 +94,7 @@ final class Guilds {
         guildId: guildId,
         sectionId: sectionId,
         inGuild: inGuild,
-        commanderLevel: _levels.levelFor(section.kept.xp),
+        commanderLevel: _levels.levelFor((await wars.kept(sectionId)).xp),
       ),
       GuildAction.apply => _rules.apply(
         guild!,

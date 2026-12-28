@@ -42,21 +42,20 @@ final class Backend {
     (await rows.get(AppwriteIds.sectionsTableId, sectionId))!,
   );
 
+  /// What the section [sectionId] keeps, in the table no client reads.
+  Future<KeptSection> kept(String sectionId) async => KeptRow.fromData(
+    (await rows.get(AppwriteIds.sectionKeptTableId, sectionId))!,
+  ).kept;
+
   /// Gives the section [sectionId] [xp] section XP.
   Future<void> raise(String sectionId, double xp) async {
-    final row = await section(sectionId);
+    final kept = await this.kept(sectionId);
     await rows.put(
-      AppwriteIds.sectionsTableId,
+      AppwriteIds.sectionKeptTableId,
       sectionId,
-      row
-          .copyWith(
-            kept: KeptSection(
-              money: row.kept.money,
-              xp: xp,
-              units: row.kept.units,
-            ),
-          )
-          .toData(),
+      KeptRow(
+        kept: KeptSection(money: kept.money, xp: xp, units: kept.units),
+      ).toData(),
     );
   }
 }
