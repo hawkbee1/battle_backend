@@ -302,16 +302,25 @@ final class Wars {
     return running;
   }
 
+  /// The result of the battle [battleId], in the results table that no
+  /// client reads: it holds every section's units (decision 232). Null
+  /// before its host wrote it.
+  Future<BattleResult?> _result(String battleId) async {
+    final data = await rows.get(AppwriteIds.battleResultsTableId, battleId);
+    return data == null ? null : ResultRow.fromData(data).result;
+  }
+
   /// Carries over the battle [battleId], which its host ended with its
-  /// result: each section keeps what it had at its end (UNIT-30), in the
-  /// table that no client reads, each guild earns what its sections earned
-  /// in it (SOC-47), and the war goes on to its next battle, or ends
-  /// (SOC-17). A battle already carried over, or not ended, changes
-  /// nothing: the answer is false.
+  /// result, read in the results table: each section keeps what it had at
+  /// its end (UNIT-30), in the table that no client reads, each guild earns
+  /// what its sections earned in it (SOC-47), and the war goes on to its
+  /// next battle, or ends (SOC-17). A battle already carried over, not
+  /// ended, or with no result, changes nothing: the answer is false.
   Future<bool> end(String battleId) async {
     final ended = await battle(battleId);
-    final result = ended.result;
-    if (ended.status != BattleStatus.ended || result == null) return false;
+    if (ended.status != BattleStatus.ended) return false;
+    final result = await _result(battleId);
+    if (result == null) return false;
     final sections = await _sections(ended.warId);
     final earned = <String, double>{};
     for (final section in sections) {

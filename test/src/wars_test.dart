@@ -388,21 +388,18 @@ void main() {
       await b.wars.start(caller: 'admin', battleId: 'b-1');
     });
 
+    /// Ends [battleId] as its host does: its result in the results table
+    /// first, then its status and winner in its row.
     Future<void> endWith(String battleId, BattleResult result) async {
-      final running = await b.wars.battle(battleId);
       await b.rows.put(
-        AppwriteIds.battlesTableId,
+        AppwriteIds.battleResultsTableId,
         battleId,
-        BattleRow(
-          id: battleId,
-          warId: 'w-1',
-          mapId: running.mapId,
-          status: BattleStatus.ended,
-          teams: running.teams,
-          winner: result.winner,
-          result: result,
-        ).toData(),
+        ResultRow(result: result).toData(),
       );
+      await b.rows.update(AppwriteIds.battlesTableId, battleId, {
+        'status': BattleStatus.ended.name,
+        'winner': result.winner,
+      });
     }
 
     const kept = KeptSection(
@@ -463,6 +460,39 @@ void main() {
       expect((await b.wars.battle('b-1')).status, BattleStatus.closed);
       expect(await b.wars.end('b-1'), isFalse);
     });
+
+    test(
+      'decision 232 reads the result in the results table, which no '
+      'client reads: an ended battle with none there changes nothing',
+      () async {
+        await b.rows.update(AppwriteIds.battlesTableId, 'b-1', {
+          'status': BattleStatus.ended.name,
+          'winner': 'team-1',
+        });
+
+        expect(await b.wars.end('b-1'), isFalse);
+        expect((await b.wars.war('w-1')).current, 'b-1');
+
+        await b.rows.put(
+          AppwriteIds.battleResultsTableId,
+          'b-1',
+          ResultRow(
+            result: BattleResult(winner: 'team-1', sections: {red: kept}),
+          ).toData(),
+        );
+
+        expect(await b.wars.end('b-1'), isTrue);
+        expect((await b.kept(red)).toJson(), kept.toJson());
+        expect(
+          await b.rows.get(AppwriteIds.battlesTableId, 'b-1'),
+          isNot(contains('result')),
+        );
+        expect(
+          await b.rows.get(AppwriteIds.battleResultsTableId, 'b-1'),
+          isNotNull,
+        );
+      },
+    );
 
     test('ends the war when nothing else is planned', () async {
       await endWith('b-1', const BattleResult(winner: 'team-2', sections: {}));
